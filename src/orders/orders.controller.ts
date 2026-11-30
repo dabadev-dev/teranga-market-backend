@@ -52,14 +52,23 @@ export class OrdersController {
     );
   }
 
+  // CLIENT INVITÉ : retrouver une commande avec son numéro et son téléphone
+  @Post('guest/lookup')
+  findGuestOrder(@Body() dto: GuestOrderLookupDto) {
+    return this.ordersService.findGuestOrder(dto);
+  }
 
-// CLIENT INVITÉ : consulter une commande avec son numéro et son téléphone
-@Post('guest/lookup')
-findGuestOrder(@Body() dto: GuestOrderLookupDto) {
-  return this.ordersService.findGuestOrder(dto);
-}
+  // CLIENT INVITÉ : retrouver toutes ses commandes avec son téléphone
+  @Post('guest/lookup-by-phone')
+  findGuestOrdersByPhone(
+    @Body('telephone') telephone: string,
+  ) {
+    return this.ordersService.findGuestOrdersByPhone(
+      telephone,
+    );
+  }
 
-  // Consulter une commande
+  // Consulter une commande précise (utilisateur connecté)
   @Get(':id')
   @UseGuards(JwtAuthGuard)
   findOne(

@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ForbiddenException,
@@ -13,10 +14,9 @@ import { SellerOrder } from './seller-order.model';
 
 import { Product } from '../products/product.model';
 import { UsersService } from '../users/users.service';
+import { User } from '../users/user.model';
 
 import { CreateOrderDto } from './dto/create-order.dto';
-
-import { User } from '../users/user.model';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 
 @Injectable()
@@ -37,62 +37,127 @@ export class OrdersService {
     private readonly usersService: UsersService,
   ) {}
 
-  // Consultation sécurisée d'une commande sans connexion
-async findGuestOrder(dto: GuestOrderLookupDto) {
-  const order = await this.orderModel.findByPk(dto.orderId, {
-    include: [
-      {
-        model: User,
-        attributes: ['id', 'telephone'],
-        required: true,
-      },
-      {
-        model: OrderItem,
-        include: [
-          {
-            model: Product,
-            as: 'product',
-          },
-        ],
-      },
-      {
-        model: SellerOrder,
-        include: [
-          {
-            model: OrderItem,
-            include: [
-              {
-                model: Product,
-                as: 'product',
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  });
+  // Consultation d'une commande sans connexion
+  async findGuestOrder(dto: GuestOrderLookupDto) {
+    const order = await this.orderModel.findByPk(dto.orderId, {
+      include: [
+        {
+          model: User,
+          attributes: ['id', 'telephone'],
+          required: true,
+        },
+        {
+          model: OrderItem,
+          include: [
+            {
+              model: Product,
+              as: 'product',
+            },
+          ],
+        },
+        {
+          model: SellerOrder,
+          include: [
+            {
+              model: OrderItem,
+              include: [
+                {
+                  model: Product,
+                  as: 'product',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
 
-  if (!order) {
-    throw new NotFoundException('Commande introuvable');
+    if (!order) {
+      throw new NotFoundException('Commande introuvable');
+    }
+
+    const orderData = order.toJSON() as any;
+
+    const savedPhone = String(orderData.user?.telephone || '').trim();
+    const submittedPhone = String(dto.telephone || '').trim();
+
+    if (!savedPhone || savedPhone !== submittedPhone) {
+      throw new ForbiddenException(
+        'Le numéro de téléphone ne correspond pas à cette commande',
+      );
+    }
+
+    // Ne pas exposer les informations personnelles du client
+    delete orderData.user;
+
+    return orderData;
   }
 
-  const orderData = order.toJSON() as any;
+  // Récupérer toutes les commandes d'un client sans connexion
+  async findGuestOrdersByPhone(telephone: string) {
+    const submittedPhone = String(telephone || '').trim();
 
-  const savedPhone = String(orderData.user?.telephone || '').trim();
-  const submittedPhone = String(dto.telephone || '').trim();
+    if (!submittedPhone) {
+      throw new BadRequestException(
+        'Veuillez saisir votre numéro de téléphone',
+      );
+    }
 
-  if (!savedPhone || savedPhone !== submittedPhone) {
-    throw new ForbiddenException(
-      'Le numéro de téléphone ne correspond pas à cette commande',
-    );
+    // Retrouver le client à partir de son numéro
+    const client = await User.findOne({
+      where: {
+        telephone: submittedPhone,
+      },
+      attributes: ['id', 'telephone'],
+    });
+
+    if (!client) {
+      throw new NotFoundException(
+        'Aucune commande trouvée pour ce numéro de téléphone',
+      );
+    }
+
+    // Récupérer toutes les commandes du client
+    const orders = await this.orderModel.findAll({
+      where: {
+        userId: client.id,
+      },
+      include: [
+        {
+          model: OrderItem,
+          include: [
+            {
+              model: Product,
+              as: 'product',
+            },
+          ],
+        },
+        {
+          model: SellerOrder,
+          include: [
+            {
+              model: OrderItem,
+              include: [
+                {
+                  model: Product,
+                  as: 'product',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
+
+    if (!orders.length) {
+      throw new NotFoundException(
+        'Aucune commande trouvée pour ce numéro de téléphone',
+      );
+    }
+
+    return orders;
   }
-
-  // Ne pas exposer les informations personnelles du client
-  delete orderData.user;
-
-  return orderData;
-}
-
 
   // Création d'une commande sans connexion client
   async create(createOrderDto: CreateOrderDto) {
@@ -156,7 +221,9 @@ async findGuestOrder(dto: GuestOrderLookupDto) {
         });
 
         if (!product) {
-          throw new NotFoundException(`Produit ${productId} introuvable`);
+          throw new NotFoundException(
+            `Produit ${productId} introuvable`,
+          );
         }
 
         if (product.stock < quantity) {
@@ -342,13 +409,17 @@ async findGuestOrder(dto: GuestOrderLookupDto) {
       return order;
     }
 
-    throw new ForbiddenException('Accès non autorisé à cette commande');
+    throw new ForbiddenException(
+      'Accès non autorisé à cette commande',
+    );
   }
 
   // Liste des sous-commandes d'une vendeuse
   async findSellerOrders(userId: number) {
     return this.sellerOrderModel.findAll({
-      where: { sellerId: userId },
+      where: {
+        sellerId: userId,
+      },
       include: [
         {
           model: Order,
@@ -379,7 +450,12 @@ async findGuestOrder(dto: GuestOrderLookupDto) {
   }
 
   // Modification du statut d'une sous-commande
-  async updateStatus(id: number, statut: string, userId: number, role: string) {
+  async updateStatus(
+    id: number,
+    statut: string,
+    userId: number,
+    role: string,
+  ) {
     // Seule une vendeuse peut modifier une sous-commande
     if (role !== 'VENDEUSE') {
       throw new ForbiddenException(
@@ -396,7 +472,9 @@ async findGuestOrder(dto: GuestOrderLookupDto) {
     ];
 
     if (!allowedStatuses.includes(statut)) {
-      throw new BadRequestException('Statut de commande invalide');
+      throw new BadRequestException(
+        'Statut de commande invalide',
+      );
     }
 
     // Les deux mises à jour doivent réussir ensemble
@@ -436,12 +514,15 @@ async findGuestOrder(dto: GuestOrderLookupDto) {
       await sellerOrder.save({ transaction });
 
       // Récupérer la commande principale
-      const order = await this.orderModel.findByPk(sellerOrder.orderId, {
-        transaction,
-      });
+      const order = await this.orderModel.findByPk(
+        sellerOrder.orderId,
+        { transaction },
+      );
 
       if (!order) {
-        throw new NotFoundException('Commande principale introuvable');
+        throw new NotFoundException(
+          'Commande principale introuvable',
+        );
       }
 
       // Récupérer toutes les sous-commandes de cette commande
