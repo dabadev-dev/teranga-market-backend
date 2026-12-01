@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -221,9 +220,7 @@ export class OrdersService {
         });
 
         if (!product) {
-          throw new NotFoundException(
-            `Produit ${productId} introuvable`,
-          );
+          throw new NotFoundException(`Produit ${productId} introuvable`);
         }
 
         if (product.stock < quantity) {
@@ -409,14 +406,13 @@ export class OrdersService {
       return order;
     }
 
-    throw new ForbiddenException(
-      'Accès non autorisé à cette commande',
-    );
+    throw new ForbiddenException('Accès non autorisé à cette commande');
   }
 
   // Liste des sous-commandes d'une vendeuse
+
   async findSellerOrders(userId: number) {
-    return this.sellerOrderModel.findAll({
+    const sellerOrders = await this.sellerOrderModel.findAll({
       where: {
         sellerId: userId,
       },
@@ -447,15 +443,35 @@ export class OrdersService {
       ],
       order: [['createdAt', 'DESC']],
     });
+
+    // Récupérer les informations du client pour chaque commande
+    const results = await Promise.all(
+      sellerOrders.map(async (sellerOrder) => {
+        const data = sellerOrder.toJSON() as any;
+
+        if (data.order?.userId) {
+          const client = await User.findByPk(data.order.userId, {
+            attributes: ['id', 'nom', 'telephone', 'adresse'],
+          });
+
+          console.log('CLIENT TROUVE :', client?.toJSON());
+
+          data.order.user = client ? client.toJSON() : null;
+
+          console.log('COMMANDE AVEC CLIENT :', data.order);
+
+          data.order.user = client ? client.toJSON() : null;
+        }
+
+        return data;
+      }),
+    );
+
+    return results;
   }
 
   // Modification du statut d'une sous-commande
-  async updateStatus(
-    id: number,
-    statut: string,
-    userId: number,
-    role: string,
-  ) {
+  async updateStatus(id: number, statut: string, userId: number, role: string) {
     // Seule une vendeuse peut modifier une sous-commande
     if (role !== 'VENDEUSE') {
       throw new ForbiddenException(
@@ -472,9 +488,7 @@ export class OrdersService {
     ];
 
     if (!allowedStatuses.includes(statut)) {
-      throw new BadRequestException(
-        'Statut de commande invalide',
-      );
+      throw new BadRequestException('Statut de commande invalide');
     }
 
     // Les deux mises à jour doivent réussir ensemble
@@ -514,15 +528,12 @@ export class OrdersService {
       await sellerOrder.save({ transaction });
 
       // Récupérer la commande principale
-      const order = await this.orderModel.findByPk(
-        sellerOrder.orderId,
-        { transaction },
-      );
+      const order = await this.orderModel.findByPk(sellerOrder.orderId, {
+        transaction,
+      });
 
       if (!order) {
-        throw new NotFoundException(
-          'Commande principale introuvable',
-        );
+        throw new NotFoundException('Commande principale introuvable');
       }
 
       // Récupérer toutes les sous-commandes de cette commande
