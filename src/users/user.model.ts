@@ -10,6 +10,12 @@ import {
   UpdatedAt,
 } from 'sequelize-typescript';
 
+export type UserStatus =
+  | 'EN_ATTENTE'
+  | 'APPROUVEE'
+  | 'REFUSEE'
+  | 'BLOQUEE';
+
 export type UserCreationAttributes = {
   id?: number;
   nom: string;
@@ -18,7 +24,7 @@ export type UserCreationAttributes = {
   telephone: string;
   adresse?: string;
   role?: 'CLIENT' | 'VENDEUSE' | 'ADMIN';
-  statut?: 'EN_ATTENTE' | 'APPROUVEE' | 'REFUSEE';
+  statut?: UserStatus;
 };
 
 @Table({
@@ -70,11 +76,16 @@ export class User extends Model<User, UserCreationAttributes> {
   declare role: string;
 
   @Column({
-    type: DataType.ENUM('EN_ATTENTE', 'APPROUVEE', 'REFUSEE'),
+    type: DataType.ENUM(
+      'EN_ATTENTE',
+      'APPROUVEE',
+      'REFUSEE',
+      'BLOQUEE',
+    ),
     allowNull: false,
     defaultValue: 'EN_ATTENTE',
   })
-  declare statut: string;
+  declare statut: UserStatus;
 
   @CreatedAt
   declare created_at: Date;

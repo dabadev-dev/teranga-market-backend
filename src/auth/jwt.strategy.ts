@@ -14,9 +14,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const jwtSecret = configService.get<string>('JWT_SECRET');
 
     if (!jwtSecret) {
-      throw new Error(
-        'JWT_SECRET est manquant dans le fichier .env',
-      );
+      throw new Error('JWT_SECRET est manquant dans le fichier .env');
     }
 
     super({
@@ -29,8 +27,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: { sub: number }) {
     const user = await this.usersService.findOne(payload.sub);
 
-    if (!user) {
-      throw new UnauthorizedException('Utilisateur introuvable');
+    // Vérifier que la vendeuse est toujours autorisée à utiliser son compte.
+    if (user.role === 'VENDEUSE' && user.statut !== 'APPROUVEE') {
+      const message =
+        user.statut === 'BLOQUEE'
+          ? 'Votre compte vendeuse a été bloqué. Veuillez contacter l’administration.'
+          : user.statut === 'EN_ATTENTE'
+            ? 'Votre compte vendeuse est en attente de validation.'
+            : 'Votre demande de compte vendeuse a été refusée.';
+
+      throw new UnauthorizedException(message);
     }
 
     return {

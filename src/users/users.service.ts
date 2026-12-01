@@ -198,35 +198,42 @@ export class UsersService {
     return result;
   }
 
-  // Validation ou refus d'une vendeuse
+  // Validation, refus, blocage ou déblocage d'une vendeuse
+  
   async updateStatus(id: number, statut: string) {
     const user = await this.userModel.findByPk(id);
 
     if (!user) {
-      throw new NotFoundException(
-        'Utilisateur introuvable',
-      );
+      throw new NotFoundException('Utilisateur introuvable');
     }
 
-    const allowedStatuses = [
-      'EN_ATTENTE',
-      'APPROUVEE',
-      'REFUSEE',
-    ];
-
-    if (!allowedStatuses.includes(statut)) {
+    if (user.role !== 'VENDEUSE') {
       throw new ForbiddenException(
-        'Statut utilisateur invalide',
+        'Cette action est réservée aux comptes vendeuses.',
       );
     }
 
-    user.statut = statut;
+    const validTransitions: Record<string, string[]> = {
+      EN_ATTENTE: ['APPROUVEE', 'REFUSEE'],
+      APPROUVEE: ['BLOQUEE'],
+      BLOQUEE: ['APPROUVEE'],
+      REFUSEE: [],
+    };
+
+    if (!validTransitions[user.statut]?.includes(statut)) {
+      throw new ForbiddenException(
+        'Cette transition de statut n’est pas autorisée.',
+      );
+    }
+
+    user.statut = statut as User['statut'];
     await user.save();
 
     const { password, ...result } = user.toJSON();
 
     return result;
   }
+
 
   // Suppression d'un utilisateur
   async remove(id: number) {
